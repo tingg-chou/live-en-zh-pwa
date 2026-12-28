@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; worker-src 'self'; img-src 'self' data:; connect-src 'self' wss://generativelanguage.googleapis.com https://generativelanguage.googleapis.com; font-src 'self'; base-uri 'self'; form-action 'self';">
+  <title>即時英翻中</title>
+  <meta name="description" content="專為 iPhone 打造的極速即時英翻中語音翻譯 PWA，直連 Gemini Live API，支援台灣繁體中文大字顯示與離線歷史紀錄。">
+  <meta name="theme-color" content="#F5F3EE" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0D1014" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="即時英翻中">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Navigation Bar -->
+    <header class="top-bar">
+      <div class="brand-group">
+        <h1 class="app-title">即時英翻中</h1>
+        <span id="status-badge" class="status-badge status-idle" role="status" aria-live="polite">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="status-text">待機中</span>
+        </span>
+      </div>
+
+      <div class="top-actions">
+        <button
+          id="history-btn"
+          type="button"
+          class="icon-pill-btn"
+          aria-label="開啟歷史紀錄"
+          title="歷史紀錄"
+        >
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 8v4l3 2m6-2a9 9 0 1 1-2.64-6.36L21 8m0-4v4h-4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span id="history-badge" class="count-badge" hidden>0</span>
+        </button>
+
+        <button
+          id="settings-btn"
+          type="button"
+          class="icon-pill-btn"
+          aria-label="開啟設定"
+          title="設定"
+        >
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" fill="none" stroke="currentColor" stroke-width="1.9"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Non-blocking API Key Notice (shown only when key is missing) -->
+    <section id="key-banner" class="notice-banner notice-key" aria-label="API 金鑰提示" hidden>
+      <div class="notice-copy">
+        <span class="notice-title">尚未填入 Gemini API Key</span>
+        <span class="notice-sub">填入後即可即時翻譯，離線歷史紀錄隨時可查</span>
+      </div>
+      <button id="banner-set-key-btn" type="button" class="btn-banner-action">立即填入</button>
+    </section>
+
+    <!-- Dismissible iOS Safari Install Tip -->
+    <section id="ios-install-banner" class="notice-banner notice-install" aria-label="加入主畫面提示" hidden>
+      <div class="notice-copy">
+        <span class="notice-title">加入 iPhone 主畫面全螢幕使用</span>
+        <span class="notice-sub">點底部「分享」圖示 →「加入主畫面」</span>
+      </div>
+      <button id="dismiss-install-btn" type="button" class="btn-icon-subtle" aria-label="關閉安裝提示">
+        <svg class="icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </section>
+
+    <!-- Transient Toast / Error Alert Bar -->
+    <div id="alert-bar" class="alert-bar" role="alert" aria-live="assertive" hidden>
+      <span id="alert-text" class="alert-text"></span>
+      <button id="alert-close-btn" type="button" class="btn-icon-subtle" aria-label="關閉訊息">
+        <svg class="icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </div>
+
+    <!-- Main Translation Workspace -->
+    <main class="main-stage">
+      <!-- One-tap Output Audio Mode Switch -->
+      <div class="mode-strip">
+        <div class="segmented-control" role="group" aria-label="語音播放模式">
+          <button
+            id="mode-speak-btn"
+            type="button"
+            class="seg-btn is-active"
+            aria-pressed="true"
+          >
+            <svg class="icon-xs" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M11 5 6 9H2v6h4l5 4V5Zm4.54 3.46a5 5 0 0 1 0 7.07m2.83-9.9a9 9 0 0 1 0 12.73" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span>同步唸出</span>
+          </button>
+          <button
+            id="mode-silent-btn"
+            type="button"
+            class="seg-btn"
+            aria-pressed="false"
+          >
+            <svg class="icon-xs" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M11 5 6 9H2v6h4l5 4V5Zm11 4-6 6m0-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span>只看大字</span>
+          </button>
+        </div>
+        <span id="model-pill" class="model-pill">gemini-live-1</span>
+      </div>
+
+      <!-- Central Large-Text Translation Card -->
+      <article class="translation-card" aria-label="即時翻譯結果">
+        <div class="card-source-row">
+          <span class="source-label">EN</span>
+          <p id="source-text" class="source-text is-placeholder">點下方麥克風說英文，或逐字拼寫單字</p>
+        </div>
+
+        <div class="card-output-area">
+          <p id="translation-text" class="translation-text scale-empty" aria-live="polite">準備就緒</p>
+          <p id="translation-hint" class="translation-hint">支援單字、拼寫（如 s-u-b-t-l-e）、片語、整句與中文追問</p>
+        </div>
+
+        <!-- Card Primary Utility Row -->
+        <div class="card-footer">
+          <div class="card-utility-row">
+            <button id="replay-btn" type="button" class="utility-btn" disabled>
+              <svg class="icon-xs" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M11 5 6 9H2v6h4l5 4V5Zm4.54 3.46a5 5 0 0 1 0 7.07" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <span>唸出</span>
+            </button>
+            <button id="copy-btn" type="button" class="utility-btn" disabled>
+              <svg class="icon-xs" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="2"/>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" fill="none" stroke="currentColor" stroke-width="2"/>
+              </svg>
+              <span id="copy-btn-label">複製</span>
+            </button>
+            <button id="fav-btn" type="button" class="utility-btn" disabled aria-pressed="false">
+              <svg class="icon-xs" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+              </svg>
+              <span id="fav-btn-label">收藏</span>
+            </button>
+          </div>
+
+          <div class="followup-row" role="group" aria-label="中文快捷追問">
+            <button type="button" class="chip-btn" data-followup="explain" disabled>解釋一下</button>
+            <button type="button" class="chip-btn" data-followup="example" disabled>舉例</button>
+            <button type="button" class="chip-btn" data-followup="spell" disabled>怎麼拼</button>
+            <button type="button" class="chip-btn" data-followup="repeat" disabled>再說一次</button>
+          </div>
+        </div>
+      </article>
+
+      <!-- Previous Entry Preview Strip -->
+      <button id="prev-preview-btn" type="button" class="prev-preview" hidden>
+        <span class="prev-tag">上一筆</span>
+        <span id="prev-preview-text" class="prev-text"></span>
+        <svg class="icon-xs prev-chevron" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m9 18 6-6-6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+    </main>
+
+    <!-- Bottom Thumb-Zone Control Dock -->
+    <footer class="bottom-dock">
+      <!-- Expandable Typed Query Drawer -->
+      <form id="text-query-form" class="text-query-bar" hidden>
+        <label for="text-query-input" class="sr-only">輸入英文單字、拼寫或句子</label>
+        <input
+          id="text-query-input"
+          type="text"
+          class="text-query-input"
+          placeholder="輸入英文單字、句子或追問..."
+          autocomplete="off"
+          autocapitalize="none"
+          spellcheck="false"
+          enterkeyhint="send"
+        >
+        <button id="text-query-send" type="submit" class="btn-send">送出</button>
+      </form>
+
+      <div class="dock-controls">
+        <button id="pause-btn" type="button" class="dock-side-btn" disabled aria-pressed="false">
+          <svg id="pause-icon" class="icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"/>
+            <rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"/>
+          </svg>
+          <span id="pause-btn-label">暫停收音</span>
+        </button>
+
+        <div class="mic-stage" id="mic-stage" data-level="0">
+          <span class="mic-ring mic-ring-outer" aria-hidden="true"></span>
+          <span class="mic-ring mic-ring-inner" aria-hidden="true"></span>
+          <button
+            id="mic-btn"
+            type="button"
+            class="mic-btn"
+            aria-label="開始語音翻譯"
+            aria-pressed="false"
+          >
+            <svg id="mic-icon-idle" class="mic-svg" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="9" y="2" width="6" height="12" rx="3" fill="currentColor"/>
+              <path d="M5 10a7 7 0 0 0 14 0M12 17v4m-4 0h8" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>
+            </svg>
+            <svg id="mic-icon-stop" class="mic-svg" viewBox="0 0 24 24" aria-hidden="true" hidden>
+              <rect x="6" y="6" width="12" height="12" rx="3" fill="currentColor"/>
+            </svg>
+          </button>
+        </div>
+
+        <button id="type-toggle-btn" type="button" class="dock-side-btn" aria-expanded="false">
+          <svg class="icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="2" y="5" width="20" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.9"/>
+            <path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M10 13h.01M14 13h.01M18 13h.01M8 16h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+          <span>打字查</span>
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- API Key Input Modal -->
+  <div id="key-modal-backdrop" class="modal-backdrop" hidden>
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="key-modal-title">
+      <div class="sheet-header">
+        <h2 id="key-modal-title" class="sheet-title">設定 Gemini API Key</h2>
+        <button id="key-modal-close" type="button" class="btn-icon-subtle" aria-label="關閉金鑰視窗">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+
+      <p id="key-modal-reason" class="modal-desc">
+        金鑰只由您的瀏覽器直連 Google Gemini Live API，不會經過任何第三方伺服器。
+      </p>
+
+      <form id="key-modal-form" class="key-form" novalidate>
+        <label for="modal-key-input" class="field-label">Gemini API Key</label>
+        <div class="password-row">
+          <input
+            id="modal-key-input"
+            type="password"
+            class="field-input"
+            placeholder="貼上 AIza 開頭的金鑰本體"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck="false"
+          >
+          <button id="modal-key-toggle" type="button" class="btn-toggle-vis" aria-pressed="false">顯示</button>
+        </div>
+
+        <p id="modal-key-error" class="field-error" role="alert" hidden></p>
+
+        <label class="checkbox-row">
+          <input id="modal-key-remember" type="checkbox" checked>
+          <span>記住在此裝置（取消勾選則僅留在本次記憶體，適合共用裝置）</span>
+        </label>
+
+        <div class="modal-links">
+          <a
+            href="https://aistudio.google.com/apikey"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="ext-link"
+          >前往 Google AI Studio 免費取得 API Key ↗</a>
+        </div>
+
+        <div class="modal-actions">
+          <button id="modal-key-cancel" type="button" class="btn-secondary">稍後再填</button>
+          <button id="modal-key-save" type="submit" class="btn-primary">儲存並使用</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- History Full-Height Sheet -->
+  <div id="history-sheet-backdrop" class="sheet-backdrop" hidden>
+    <section class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="history-sheet-title">
+      <div class="sheet-header">
+        <h2 id="history-sheet-title" class="sheet-title">歷史紀錄</h2>
+        <div class="sheet-header-actions">
+          <button id="history-export-btn" type="button" class="btn-text-sm">匯出 CSV</button>
+          <button id="history-clear-btn" type="button" class="btn-text-sm btn-danger-text">清空</button>
+          <button id="history-close-btn" type="button" class="btn-icon-subtle" aria-label="關閉歷史紀錄">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M18 6 6 18M6 6l12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="history-toolbar">
+        <label for="history-search-input" class="sr-only">搜尋歷史紀錄</label>
+        <input
+          id="history-search-input"
+          type="search"
+          class="field-input search-input"
+          placeholder="搜尋英文或中文..."
+          autocomplete="off"
+        >
+        <div class="filter-tabs" role="tablist" aria-label="篩選歷史紀錄">
+          <button id="filter-all-btn" type="button" class="tab-btn is-active" role="tab" aria-selected="true">全部</button>
+          <button id="filter-fav-btn" type="button" class="tab-btn" role="tab" aria-selected="false">收藏</button>
+        </div>
+      </div>
+
+      <div id="history-list" class="history-list" aria-live="polite"></div>
+      <p id="history-empty" class="empty-state" hidden>目前沒有符合的紀錄</p>
+    </section>
+  </div>
+
+  <!-- Settings Full-Height Sheet -->
+  <div id="settings-sheet-backdrop" class="sheet-backdrop" hidden>
+    <section class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="settings-sheet-title">
+      <div class="sheet-header">
+        <h2 id="settings-sheet-title" class="sheet-title">設定</h2>
+        <button id="settings-close-btn" type="button" class="btn-icon-subtle" aria-label="關閉設定">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="settings-body">
+        <!-- Permanent API Key Section at Top -->
+        <section class="settings-card">
+          <div class="settings-card-head">
+            <h3 class="settings-card-title">Gemini API Key</h3>
+            <span id="settings-key-status" class="key-status-pill">未設定</span>
+          </div>
+
+          <form id="settings-key-form" class="key-form" novalidate>
+            <label for="settings-key-input" class="sr-only">更新 Gemini API Key</label>
+            <div class="password-row">
+              <input
+                id="settings-key-input"
+                type="password"
+                class="field-input"
+                placeholder="輸入或更換 Gemini API Key"
+                autocomplete="off"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+              >
+              <button id="settings-key-toggle" type="button" class="btn-toggle-vis" aria-pressed="false">顯示</button>
+            </div>
+            <p id="settings-key-error" class="field-error" role="alert" hidden></p>
+
+            <label class="checkbox-row">
+              <input id="settings-key-remember" type="checkbox" checked>
+              <span>記住在此裝置（localStorage）</span>
+            </label>
+
+            <div class="settings-key-actions">
+              <button id="settings-key-save" type="submit" class="btn-primary btn-sm">儲存金鑰</button>
+              <button id="settings-key-clear" type="button" class="btn-secondary btn-danger-outline btn-sm">一鍵清除</button>
+            </div>
+
+            <a
+              href="https://aistudio.google.com/apikey"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="ext-link"
+            >前往 Google AI Studio 取得 API Key ↗</a>
+          </form>
+        </section>
+
+        <!-- Model & Voice Settings -->
+        <section class="settings-card">
+          <h3 class="settings-card-title">模型與語音</h3>
+
+          <div class="setting-field">
+            <label for="setting-model" class="field-label">Live API 模型</label>
+            <select id="setting-model" class="field-select"></select>
+            <p id="setting-model-note" class="field-hint"></p>
+          </div>
+
+          <div id="custom-model-wrap" class="setting-field" hidden>
+            <label for="setting-custom-model" class="field-label">自訂模型 ID</label>
+            <input
+              id="setting-custom-model"
+              type="text"
+              class="field-input"
+              placeholder="例如 gemini-live-1"
+              autocomplete="off"
+              autocapitalize="none"
+              spellcheck="false"
+            >
+          </div>
+
+          <div class="setting-field">
+            <label for="setting-voice" class="field-label">繁中朗讀語音</label>
+            <select id="setting-voice" class="field-select"></select>
+          </div>
+        </section>
+
+        <!-- VAD & Translation Behavior -->
+        <section class="settings-card">
+          <h3 class="settings-card-title">語音停頓與翻譯偏好</h3>
+
+          <div class="setting-field">
+            <span class="field-label">語音停頓判定（VAD）</span>
+            <div class="vad-grid" role="radiogroup" aria-label="語音停頓判定">
+              <button type="button" class="vad-btn" data-vad="fast" aria-pressed="false">快速</button>
+              <button type="button" class="vad-btn is-active" data-vad="normal" aria-pressed="true">一般</button>
+              <button type="button" class="vad-btn" data-vad="slow" aria-pressed="false">慢速拼寫</button>
+            </div>
+            <p id="setting-vad-note" class="field-hint"></p>
+          </div>
+
+          <label class="switch-row">
+            <span class="switch-copy">
+              <span class="switch-title">單字並列電腦／工程常用義</span>
+              <span class="switch-sub">例如 stall、flush、commit 同時列出技術意思</span>
+            </span>
+            <input id="setting-tech-meaning" type="checkbox" class="toggle-input" checked>
+          </label>
+
+          <label class="switch-row">
+            <span class="switch-copy">
+              <span class="switch-title">聆聽時保持螢幕常亮</span>
+              <span id="wakelock-sub" class="switch-sub">盡力透過 Wake Lock 避免螢幕休眠</span>
+            </span>
+            <input id="setting-wake-lock" type="checkbox" class="toggle-input" checked>
+          </label>
+
+          <div class="setting-field">
+            <span class="field-label">外觀主題（預設跟隨系統）</span>
+            <div class="vad-grid" role="radiogroup" aria-label="外觀主題">
+              <button type="button" class="vad-btn is-active" data-theme-opt="auto" aria-pressed="true">跟隨系統</button>
+              <button type="button" class="vad-btn" data-theme-opt="light" aria-pressed="false">淺色</button>
+              <button type="button" class="vad-btn" data-theme-opt="dark" aria-pressed="false">深色</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Free Tier Privacy Notice -->
+        <section class="privacy-note" aria-label="隱私與免費方案提醒">
+          <p class="privacy-title">免費方案隱私提醒</p>
+          <p class="privacy-body">
+            依據 Google Gemini API 條款，免費方案的語音與文字內容可能被 Google 用於改善產品，請勿輸入機密、帳號密碼或個人敏感資料。歷史紀錄僅儲存在本機瀏覽器。
+          </p>
+        </section>
+      </div>
+    </section>
+  </div>
+
+  <!-- Toast feedback -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

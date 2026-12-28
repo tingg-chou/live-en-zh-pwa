@@ -1,0 +1,26 @@
+{
+  "name": "即時英翻中",
+  "short_name": "即時英翻中",
+  "description": "專為 iPhone 打造的即時英翻中語音翻譯 PWA（直連 Gemini Live API，支援離線歷史紀錄）",
+  "lang": "zh-Hant-TW",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F5F3EE",
+  "theme_color": "#0B6E7C",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

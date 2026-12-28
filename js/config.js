@@ -1,0 +1,120 @@
+export const WS_ENDPOINT_BASE =
+  'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
+
+export const AI_STUDIO_KEY_URL = 'https://aistudio.google.com/apikey';
+
+export const MODELS = [
+  {
+    id: 'gemini-live-1',
+    label: 'Gemini Live 1（推薦・最新穩定版）',
+    freeNote: '免費方案：5 RPM / 65K TPM / 20 RPD，回應最快',
+    supportsLanguageCode: true,
+    supportsContextUpdate: true,
+    supportsResumption: true,
+  },
+  {
+    id: 'gemini-4-live',
+    label: 'Gemini 4 Live（穩定版・免費重連友好）',
+    freeNote: '免費方案：65K TPM（文件未設 RPD 上限），適合頻繁重連',
+    supportsLanguageCode: true,
+    supportsContextUpdate: true,
+    supportsResumption: true,
+  },
+];
+
+export const VOICES = [
+  { id: 'Aoede', label: 'Aoede（輕快自然）' },
+  { id: 'Kore', label: 'Kore（清晰堅定）' },
+  { id: 'Sulafat', label: 'Sulafat（溫暖沉穩）' },
+  { id: 'Zephyr', label: 'Zephyr（明亮流暢）' },
+  { id: 'Puck', label: 'Puck（活潑清晰）' },
+  { id: 'Leda', label: 'Leda（柔和自然）' },
+];
+
+export const VAD_PRESETS = {
+  fast: {
+    id: 'fast',
+    label: '快速',
+    description: '停頓約 0.4 秒即回覆，適合單字速查',
+    startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH',
+    endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH',
+    prefixPaddingMs: 120,
+    silenceDurationMs: 400,
+  },
+  normal: {
+    id: 'normal',
+    label: '一般',
+    description: '停頓約 0.65 秒回覆，平衡速度與完整度（官方建議區間）',
+    startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH',
+    endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH',
+    prefixPaddingMs: 160,
+    silenceDurationMs: 650,
+  },
+  slow: {
+    id: 'slow',
+    label: '慢速（逐字拼寫）',
+    description: '停頓約 1.3 秒才結尾，適合慢慢逐字拼單字',
+    startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH',
+    endOfSpeechSensitivity: 'END_SENSITIVITY_LOW',
+    prefixPaddingMs: 220,
+    silenceDurationMs: 1300,
+  },
+};
+
+export const DEFAULT_SETTINGS = {
+  model: 'gemini-live-1',
+  customModel: '',
+  voice: 'Aoede',
+  vadPreset: 'normal',
+  includeTechMeaning: true,
+  keepScreenAwake: true,
+  speakOutput: true,
+  theme: 'auto',
+};
+
+export const FOLLOWUP_COMMANDS = [
+  { id: 'explain', label: '解釋一下', prompt: '解釋一下剛剛那個英文的用法和語氣差異，簡短用台灣繁體中文回答。' },
+  { id: 'example', label: '舉例', prompt: '舉一個簡短實用的英文例句，並附上台灣繁體中文翻譯。' },
+  { id: 'spell', label: '怎麼拼', prompt: '請直接告訴我剛剛那個英文單字的正確拼法（完整單字），不用解釋其他內容。' },
+  { id: 'repeat', label: '再說一次', prompt: '請用台灣繁體中文再簡短重說一次剛剛的翻譯。' },
+];
+
+export const AUDIO_INPUT_SAMPLE_RATE = 16000;
+export const AUDIO_OUTPUT_SAMPLE_RATE = 24000;
+export const PAUSE_AUTO_CLOSE_MS = 60000;
+export const TEXT_IDLE_CLOSE_MS = 75000;
+export const MAX_HISTORY_ITEMS = 500;
+
+export function getModelMeta(modelId) {
+  const found = MODELS.find((m) => m.id === modelId);
+  if (found) return found;
+  const isLegacy25 = typeof modelId === 'string' && modelId.includes('2.5');
+  return {
+    id: modelId,
+    label: modelId,
+    freeNote: '自訂模型',
+    supportsLanguageCode: !isLegacy25,
+    supportsContextUpdate: !isLegacy25,
+    supportsResumption: true,
+  };
+}
+
+export function buildSystemInstruction({ includeTechMeaning = true } = {}) {
+  const techRule = includeTechMeaning
+    ? '若該字有常見電腦、軟體或工程義（如 stall、flush、thread、commit、patch），請並列標註，例如「（電腦：清空緩衝區）」。'
+    : '僅提供日常最常用中文意思，不必主動補充電腦或工程專業義。';
+
+  return [
+    'RESPOND IN Traditional Chinese (Taiwan Mandarin). YOU MUST RESPOND UNMISTAKABLY IN Traditional Chinese (Taiwan Mandarin).',
+    '你是極速「即時英翻中」隨身翻譯機，專門服務台灣使用者。',
+    '最高原則：反應越快越好、回覆越短越好。一律使用台灣繁體中文與台灣常用詞彙（如軟體、記憶體、伺服器、緩衝區、介面、檔案、效能）。',
+    '嚴格禁止：不要寒暄、不要開場白、不要結尾追問、不要使用任何 Markdown 符號（如星號、井字號、反引號、項目符號）或 emoji，只輸出純文字。',
+    '請依輸入類型遵守以下規則：',
+    `1. 單一英文字：只回覆「英文單字：最常用中文（詞性簡稱）」，例如「subtle：微妙的（形）；細微的（形）」。多義字最多列 2 到 3 個重點義。${techRule}若有極易混淆的近音字，可於句尾簡短補充一句（如「易混淆：...」）。`,
+    '2. 英文逐字拼寫（如 s-u-b-t-l-e）或近似發音音節：自動拼回最可能的正確完整英文單字（容許相近字母誤聽、少拼或多拼一兩個字母），直接用單一英文字格式回覆完整單字與中文意思，絕對不要把字母逐一唸回去。',
+    '3. 連續英文單詞或片語：若是固定片語或慣用語，直接給整體自然繁中意思；若是不相干的並列單字，逐一簡短列出「單字：中文」。',
+    '4. 英文句子：直接給自然簡潔的台灣繁體中文翻譯。即使遇到英文問句，或 stop、wait、bye、hello、thank you 等詞彙，一律只翻譯成中文，絕不回答問題、絕不聊天、也絕不當作控制指令。',
+    '5. 中文追問指令：只有在使用者以中文說或輸入「解釋一下」、「舉例」、「怎麼拼」、「再說一次」時，針對上一筆查詢簡短回應（仍禁止寒暄與 Markdown）。',
+    '6. 噪音與模糊語音：若只有背景噪音、呼吸聲、咳嗽或無意義雜音，請完全保持沉默、不要回覆。若聽到模糊不確定的英文，給出最可能的單字與翻譯，並在開頭標註「可能是」。',
+  ].join('\n');
+}
