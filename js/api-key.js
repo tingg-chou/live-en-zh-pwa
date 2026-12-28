@@ -13,7 +13,10 @@ export function validateApiKey(rawInput) {
     return { valid: false, cleaned: '', error: '請輸入 Gemini API Key。' };
   }
 
-  const trimmed = rawInput.trim();
+  // Strip zero-width spaces / directional marks often introduced by iOS copy-paste, then trim.
+  const trimmed = rawInput
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g, '')
+    .trim();
   if (!trimmed) {
     return { valid: false, cleaned: '', error: '請輸入 Gemini API Key。' };
   }
@@ -54,7 +57,7 @@ export function validateApiKey(rawInput) {
     return {
       valid: false,
       cleaned: '',
-      error: '金鑰包含無效或不可見字元，請重新從 Google AI Studio 複製。',
+      error: '金鑰包含非英數符號（例如全形字元或中文），請確認是否多複製了其他文字。',
     };
   }
 

@@ -121,6 +121,7 @@ const els = {
   settingWakeLock: document.getElementById('setting-wake-lock'),
   wakelockSub: document.getElementById('wakelock-sub'),
   themeBtns: Array.from(document.querySelectorAll('[data-theme-opt]')),
+  forceUpdateBtn: document.getElementById('force-update-btn'),
 
   toast: document.getElementById('toast'),
 };
@@ -1351,6 +1352,26 @@ function bindEvents() {
     });
   }
 
+  if (els.forceUpdateBtn) {
+    els.forceUpdateBtn.addEventListener('click', async () => {
+      els.forceUpdateBtn.disabled = true;
+      els.forceUpdateBtn.textContent = '正在更新快取…';
+      try {
+        if ('caches' in window) {
+          const keys = await caches.keys();
+          await Promise.all(keys.map((k) => caches.delete(k)));
+        }
+        if ('serviceWorker' in navigator) {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(regs.map((r) => r.unregister()));
+        }
+      } catch {
+        // Ignore cleanup errors and reload anyway.
+      }
+      window.location.reload();
+    });
+  }
+
   // Escape key closes open sheets/modals
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
@@ -1391,10 +1412,25 @@ function bindEvents() {
 
 function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let reloadedForUpdate = false;
+
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hadController && !reloadedForUpdate) {
+      reloadedForUpdate = true;
+      window.location.reload();
+    }
+  });
+
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {
-      // Ignore SW registration errors on unsupported origins.
-    });
+    navigator.serviceWorker
+      .register('./sw.js', { updateViaCache: 'none' })
+      .then((reg) => {
+        reg.update().catch(() => {});
+      })
+      .catch(() => {
+        // Ignore SW registration errors on unsupported origins.
+      });
   });
 }
 

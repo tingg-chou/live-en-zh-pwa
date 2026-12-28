@@ -107,7 +107,7 @@ test('validateApiKey trims whitespace, allows dots, and rejects malformed format
   });
 
   const dottedKey = 'AQ.Ab8RN6TestKey.1234567890_abc-XYZ';
-  assert.deepEqual(validateApiKey(` ${dottedKey} `), {
+  assert.deepEqual(validateApiKey(` \u200B${dottedKey}\uFEFF `), {
     valid: true,
     cleaned: dottedKey,
     error: '',

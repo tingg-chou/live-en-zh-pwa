@@ -458,6 +458,17 @@
             依據 Google Gemini API 條款，免費方案的語音與文字內容可能被 Google 用於改善產品，請勿輸入機密、帳號密碼或個人敏感資料。歷史紀錄僅儲存在本機瀏覽器。
           </p>
         </section>
+
+        <!-- App Version & Cache Refresh -->
+        <section class="settings-card">
+          <div class="settings-card-head">
+            <h3 class="settings-card-title">版本與更新</h3>
+            <span class="key-status-pill">v1.2</span>
+          </div>
+          <button id="force-update-btn" type="button" class="btn-secondary btn-sm">
+            檢查更新並清除快取
+          </button>
+        </section>
       </div>
     </section>
   </div>
@@ -465,6 +476,6 @@
   <!-- Toast feedback -->
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-  <script type="module" src="./js/app.js"></script>
+  <script type="module" src="./js/app.js?v=3"></script>
 </body>
 </html>

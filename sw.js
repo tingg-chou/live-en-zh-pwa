@@ -1,4 +1,4 @@
-const CACHE_NAME = 'live-en-zh-shell-v2';
+const CACHE_NAME = 'live-en-zh-shell-v3';
 
 const APP_SHELL_ASSETS = [
   './',
@@ -23,7 +23,19 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(APP_SHELL_ASSETS))
+      .then((cache) =>
+        Promise.all(
+          APP_SHELL_ASSETS.map((assetUrl) =>
+            // Bypass GitHub Pages' 10-minute HTTP max-age cache during SW install.
+            fetch(new Request(assetUrl, { cache: 'reload' })).then((response) => {
+              if (!response.ok) {
+                throw new Error(`Failed to precache ${assetUrl}: ${response.status}`);
+              }
+              return cache.put(assetUrl, response);
+            })
+          )
+        )
+      )
       .then(() => self.skipWaiting())
   );
 });
@@ -49,10 +61,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Navigation requests: serve cached shell fast, update in background or fallback to cache offline.
+  // Navigation requests: network-first (revalidating HTTP cache) with offline fallback.
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      fetch(new Request(request, { cache: 'no-cache' }))
         .then((response) => {
           if (response && response.ok) {
             const copy = response.clone();
@@ -65,20 +77,17 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static app shell assets: stale-while-revalidate for instant offline open.
+  // Same-origin static assets: network-first (ETag revalidation) so fixes apply immediately,
+  // falling back to cached app shell when offline.
   event.respondWith(
-    caches.match(request).then((cached) => {
-      const networkFetch = fetch(request)
-        .then((response) => {
-          if (response && response.ok && response.type === 'basic') {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-          }
-          return response;
-        })
-        .catch(() => cached);
-
-      return cached || networkFetch;
-    })
+    fetch(new Request(request, { cache: 'no-cache' }))
+      .then((response) => {
+        if (response && response.ok && response.type === 'basic') {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+        }
+        return response;
+      })
+      .catch(() => caches.match(request, { ignoreSearch: true }))
   );
 });
