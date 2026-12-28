@@ -18,7 +18,7 @@ export function validateApiKey(rawInput) {
     return { valid: false, cleaned: '', error: '請輸入 Gemini API Key。' };
   }
 
-  if (/^GEMINI_API_KEY\s*=/i.test(trimmed) || /^API_KEY\s*=/i.test(trimmed) || trimmed.includes('=')) {
+  if (/^(?:export\s+)?(?:GEMINI_API_KEY|GOOGLE_API_KEY|API_KEY)\s*=/i.test(trimmed)) {
     return {
       valid: false,
       cleaned: '',
@@ -26,7 +26,7 @@ export function validateApiKey(rawInput) {
     };
   }
 
-  if (/["'`]/.test(trimmed)) {
+  if (/["'`“”‘’]/.test(trimmed)) {
     return {
       valid: false,
       cleaned: '',
@@ -42,7 +42,7 @@ export function validateApiKey(rawInput) {
     };
   }
 
-  if (trimmed.length < 20) {
+  if (trimmed.length < 16) {
     return {
       valid: false,
       cleaned: '',
@@ -50,11 +50,11 @@ export function validateApiKey(rawInput) {
     };
   }
 
-  if (!/^[A-Za-z0-9_-]+$/.test(trimmed)) {
+  if (!/^[\x21-\x7E]+$/.test(trimmed)) {
     return {
       valid: false,
       cleaned: '',
-      error: '金鑰包含無效字元，請重新從 Google AI Studio 複製。',
+      error: '金鑰包含無效或不可見字元，請重新從 Google AI Studio 複製。',
     };
   }
 
@@ -85,7 +85,7 @@ export function redactSecrets(message, activeKey = '') {
     }
   }
   text = text.replace(/([?&]key=)[^&\s"']+/gi, '$1[REDACTED]');
-  text = text.replace(/\bAIza[0-9A-Za-z_-]{16,}\b/g, 'AIza••••[REDACTED]');
+  text = text.replace(/\b(?:AIza|AQ\.)[0-9A-Za-z_.-]{16,}\b/g, '••••[REDACTED]');
   return text;
 }
 

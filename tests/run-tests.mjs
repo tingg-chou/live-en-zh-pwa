@@ -98,11 +98,18 @@ class MockWebSocket {
 
 /* ==================== 1. API Key Validation, Storage & Redaction ==================== */
 
-test('validateApiKey trims whitespace and rejects malformed formats', () => {
+test('validateApiKey trims whitespace, allows dots, and rejects malformed formats', () => {
   const validKey = 'AIzaSyTestKey1234567890_abc-XYZ';
   assert.deepEqual(validateApiKey(`  ${validKey}\n`), {
     valid: true,
     cleaned: validKey,
+    error: '',
+  });
+
+  const dottedKey = 'AQ.Ab8RN6TestKey.1234567890_abc-XYZ';
+  assert.deepEqual(validateApiKey(` ${dottedKey} `), {
+    valid: true,
+    cleaned: dottedKey,
     error: '',
   });
 
@@ -123,16 +130,23 @@ test('validateApiKey trims whitespace and rejects malformed formats', () => {
 
   const shortKey = validateApiKey('AIza1234');
   assert.equal(shortKey.valid, false);
+
+  const nonAscii = validateApiKey('AIzaSy中文金鑰123456789012345');
+  assert.equal(nonAscii.valid, false);
 });
 
 test('maskApiKey and redactSecrets never expose raw keys', () => {
   const secret = 'AIzaSySecretValue9876543210ABCD';
   assert.equal(maskApiKey(secret), 'AIza••••ABCD');
 
-  const rawError = `WebSocket failed for wss://generativelanguage.googleapis.com/ws?key=${secret} (bad key ${secret})`;
+  const dottedSecret = 'AQ.Ab8RN6SecretValue.9876543210WXYZ';
+  assert.equal(maskApiKey(dottedSecret), 'AQ.A••••WXYZ');
+
+  const rawError = `WebSocket failed for wss://generativelanguage.googleapis.com/ws?key=${secret} (bad key ${secret} and ${dottedSecret})`;
   const safe = redactSecrets(rawError, secret);
   assert.equal(safe.includes(secret), false);
   assert.equal(safe.includes('SecretValue'), false);
+  assert.equal(safe.includes(dottedSecret), false);
 });
 
 test('saveApiKey respects remember toggle (localStorage vs memory-only)', () => {
