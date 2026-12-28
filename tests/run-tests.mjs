@@ -480,4 +480,52 @@ test('sanitizeOutputText, getTranslationScaleClass, and buildSystemInstruction w
   const withoutTech = buildSystemInstruction({ includeTechMeaning: false });
   assert.ok(withTech.includes('電腦：清空緩衝區'));
   assert.ok(withoutTech.includes('不必主動補充電腦'));
+  assert.ok(withTech.includes('自動偵測英文字母拼字'));
+});
+
+test('detectSpellingSequence detects spoken/typed letter spelling without false positives', async () => {
+  const { detectSpellingSequence, buildSpellingPrompt } = await import('../js/ui-helpers.js');
+
+  assert.deepEqual(detectSpellingSequence('s u b t l e'), {
+    isSpelling: true,
+    letters: 'subtle',
+    formatted: 'S-U-B-T-L-E',
+  });
+  assert.deepEqual(detectSpellingSequence('S. U. B. T. L. E.'), {
+    isSpelling: true,
+    letters: 'subtle',
+    formatted: 'S-U-B-T-L-E',
+  });
+  assert.deepEqual(detectSpellingSequence('c-a-t'), {
+    isSpelling: true,
+    letters: 'cat',
+    formatted: 'C-A-T',
+  });
+  assert.deepEqual(detectSpellingSequence('c o double m i t'), {
+    isSpelling: true,
+    letters: 'commit',
+    formatted: 'C-O-M-M-I-T',
+  });
+  assert.deepEqual(detectSpellingSequence('double u o r d'), {
+    isSpelling: true,
+    letters: 'word',
+    formatted: 'W-O-R-D',
+  });
+  assert.deepEqual(detectSpellingSequence('eff l u s aitch'), {
+    isSpelling: true,
+    letters: 'flush',
+    formatted: 'F-L-U-S-H',
+  });
+
+  const prompt = buildSpellingPrompt(detectSpellingSequence('s u b t l e'));
+  assert.ok(prompt.includes('S-U-B-T-L-E'));
+  assert.ok(prompt.includes('subtle'));
+
+  // Negative cases: normal English words/sentences must NOT trigger spelling mode.
+  assert.equal(detectSpellingSequence('I see a cat').isSpelling, false);
+  assert.equal(detectSpellingSequence('I see you').isSpelling, false);
+  assert.equal(detectSpellingSequence('are you okay').isSpelling, false);
+  assert.equal(detectSpellingSequence('subtle').isSpelling, false);
+  assert.equal(detectSpellingSequence('AI').isSpelling, false);
+  assert.equal(detectSpellingSequence('hello world').isSpelling, false);
 });

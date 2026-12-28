@@ -1,4 +1,4 @@
-const CACHE_NAME = 'live-en-zh-shell-v4';
+const CACHE_NAME = 'live-en-zh-shell-v5';
 
 const APP_SHELL_ASSETS = [
   './',

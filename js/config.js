@@ -44,20 +44,20 @@ export const VAD_PRESETS = {
   normal: {
     id: 'normal',
     label: '一般',
-    description: '停頓約 0.65 秒回覆，平衡速度與完整度（官方建議區間）',
+    description: '停頓約 0.75 秒回覆，兼顧速度與自然拼字',
     startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH',
     endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH',
     prefixPaddingMs: 160,
-    silenceDurationMs: 650,
+    silenceDurationMs: 750,
   },
   slow: {
     id: 'slow',
     label: '慢速（逐字拼寫）',
-    description: '停頓約 1.3 秒才結尾，適合慢慢逐字拼單字',
+    description: '停頓約 1.4 秒才結尾，適合慢慢逐字拼長單字',
     startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH',
     endOfSpeechSensitivity: 'END_SENSITIVITY_LOW',
     prefixPaddingMs: 220,
-    silenceDurationMs: 1300,
+    silenceDurationMs: 1400,
   },
 };
 
@@ -112,7 +112,7 @@ export function buildSystemInstruction({ includeTechMeaning = true } = {}) {
     '嚴格禁止：不要寒暄、不要開場白、不要結尾追問、不要使用任何 Markdown 符號（如星號、井字號、反引號、項目符號）或 emoji，只輸出純文字。',
     '請依輸入類型遵守以下規則：',
     `1. 單一英文字：只回覆「英文單字：最常用中文（詞性簡稱）」，例如「subtle：微妙的（形）；細微的（形）」。多義字最多列 2 到 3 個重點義。${techRule}若有極易混淆的近音字，可於句尾簡短補充一句（如「易混淆：...」）。`,
-    '2. 英文逐字拼寫（如 s-u-b-t-l-e）或近似發音音節：自動拼回最可能的正確完整英文單字（容許相近字母誤聽、少拼或多拼一兩個字母），直接用單一英文字格式回覆完整單字與中文意思，絕對不要把字母逐一唸回去。',
+    '2. 自動偵測英文字母拼字（極重要）：只要聽到使用者在唸一串英文字母（例如 a-p-p-l-e、s u b t l e、double u 代表 w、double m 代表 mm，或字母發音被誤聽成同音詞如 see/bee/tea/you/are/why/eye/oh/pea/jay/kay），請立刻自動切換為拼字模式！把字母組合還原成最合理的正確完整英文單字（主動容許台灣腔常見相近字母誤聽：b/p/d/t/v、m/n、f/s/x、c/z/s、g/j、a/e/i、r/l，並容許少拼或多拼一兩個字母）。若上一輪剛發生發音誤判，請優先結合上一輪發音線索拼出使用者真正想查的字。直接用「完整英文單字：中文（詞性）」回覆並唸出完整單字與中文，絕對不要逐一唸回字母，也絕不可把字母逐字直譯成無關中文。',
     '3. 連續英文單詞或片語：若是固定片語或慣用語，直接給整體自然繁中意思；若是不相干的並列單字，逐一簡短列出「單字：中文」。',
     '4. 英文句子：直接給自然簡潔的台灣繁體中文翻譯。即使遇到英文問句，或 stop、wait、bye、hello、thank you 等詞彙，一律只翻譯成中文，絕不回答問題、絕不聊天、也絕不當作控制指令。',
     '5. 中文追問指令：只有在使用者以中文說或輸入「解釋一下」、「舉例」、「怎麼拼」、「再說一次」時，針對上一筆查詢簡短回應（仍禁止寒暄與 Markdown）。',

@@ -19,6 +19,8 @@ import { AudioEngine } from './audio-engine.js';
 import { GeminiLiveClient } from './gemini-live.js';
 import { HistoryStore } from './history.js';
 import {
+  buildSpellingPrompt,
+  detectSpellingSequence,
   formatShortTime,
   getTranslationScaleClass,
   isIosSafariNotStandalone,
@@ -182,10 +184,11 @@ function triggerTurnNudgeIfSilent() {
   const captured = (state.turnFinalInput || state.turnInterimInput || '').trim();
   if (!captured || !MEANINGFUL_SPEECH_RE.test(captured)) return;
 
-  // proactiveAudio occasionally stays silent on isolated single English words in Turn 2+.
+  // proactiveAudio occasionally stays silent on isolated single English words or spelled letters.
   // Nudging with realtimeInput.text forces an immediate spoken Traditional Chinese translation.
   state.turnNudged = true;
-  liveClient.sendText(captured);
+  const spelling = detectSpellingSequence(captured);
+  liveClient.sendText(spelling.isSpelling ? buildSpellingPrompt(spelling) : captured);
 }
 
 function scheduleTurnNudge(delayMs = 1400) {
@@ -195,10 +198,14 @@ function scheduleTurnNudge(delayMs = 1400) {
   const captured = (state.turnFinalInput || state.turnInterimInput || '').trim();
   if (!captured || !MEANINGFUL_SPEECH_RE.test(captured)) return;
 
+  // Give extra breathing room when the user is spelling letter-by-letter.
+  const spelling = detectSpellingSequence(captured);
+  const waitMs = spelling.isSpelling ? Math.max(delayMs, 1900) : delayMs;
+
   state.nudgeTimerId = setTimeout(() => {
     state.nudgeTimerId = null;
     triggerTurnNudgeIfSilent();
-  }, delayMs);
+  }, waitMs);
 }
 
 const audioEngine = new AudioEngine({
@@ -245,7 +252,8 @@ const liveClient = new GeminiLiveClient({
     }
     const combined = (state.turnFinalInput || state.turnInterimInput).trim();
     if (combined) {
-      renderLiveSource(combined);
+      const spelling = detectSpellingSequence(combined);
+      renderLiveSource(spelling.isSpelling ? `拼字偵測：${spelling.formatted}` : combined);
       scheduleTurnNudge(1400);
     }
   },
@@ -404,7 +412,9 @@ function finalizeCurrentTurn() {
   const hadPcmAudio = state.turnAudioStarted;
   audioEngine.commitTurnAudio();
   const output = sanitizeOutputText(state.turnOutput);
-  const input = (state.turnFinalInput || state.turnInterimInput || '').trim();
+  const rawInput = (state.turnFinalInput || state.turnInterimInput || '').trim();
+  const detectedSpelling = detectSpellingSequence(rawInput);
+  const input = detectedSpelling.isSpelling ? `拼字：${detectedSpelling.formatted}` : rawInput;
 
   if (output) {
     if (state.currentItem) {
@@ -653,7 +663,10 @@ async function sendTextQuery(rawText, { isFollowup = false, displayLabel = '' } 
     return;
   }
 
-  const displaySource = displayLabel || trimmed;
+  const typedSpelling = !isFollowup ? detectSpellingSequence(trimmed) : { isSpelling: false };
+  const outboundText = typedSpelling.isSpelling ? buildSpellingPrompt(typedSpelling) : trimmed;
+  const displaySource =
+    displayLabel || (typedSpelling.isSpelling ? `拼字：${typedSpelling.formatted}` : trimmed);
   resetTurnBuffers({
     mode: state.sessionMode === 'voice' ? 'voice' : 'text',
     isFollowup,
@@ -680,7 +693,7 @@ async function sendTextQuery(rawText, { isFollowup = false, displayLabel = '' } 
       state.isConnecting = false;
     }
 
-    const ok = liveClient.sendText(trimmed);
+    const ok = liveClient.sendText(outboundText);
     if (!ok) {
       throw new Error('送出文字失敗，請重試。');
     }
