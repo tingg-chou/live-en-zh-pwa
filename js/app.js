@@ -145,6 +145,7 @@ const state = {
   turnMode: 'voice',
   turnIsFollowup: false,
   turnAudioStarted: false,
+  turnNudged: false,
   goAwayPending: false,
 
   // Displayed items
@@ -159,9 +160,46 @@ const state = {
   // Timers & wake lock
   pauseTimerId: null,
   textIdleTimerId: null,
+  nudgeTimerId: null,
   toastTimerId: null,
   wakeLockSentinel: null,
 };
+
+const MEANINGFUL_SPEECH_RE = /[A-Za-z]|解釋|舉例|怎麼拼|再說一次/;
+
+function clearNudgeTimer() {
+  if (state.nudgeTimerId) {
+    clearTimeout(state.nudgeTimerId);
+    state.nudgeTimerId = null;
+  }
+}
+
+function triggerTurnNudgeIfSilent() {
+  clearNudgeTimer();
+  if (state.sessionMode !== 'voice' || state.micPaused || !liveClient.isOpen) return;
+  if (state.turnNudged || state.turnAudioStarted || state.turnOutput) return;
+
+  const captured = (state.turnFinalInput || state.turnInterimInput || '').trim();
+  if (!captured || !MEANINGFUL_SPEECH_RE.test(captured)) return;
+
+  // proactiveAudio occasionally stays silent on isolated single English words in Turn 2+.
+  // Nudging with realtimeInput.text forces an immediate spoken Traditional Chinese translation.
+  state.turnNudged = true;
+  liveClient.sendText(captured);
+}
+
+function scheduleTurnNudge(delayMs = 1400) {
+  clearNudgeTimer();
+  if (state.sessionMode !== 'voice' || state.micPaused || state.turnNudged) return;
+  if (state.turnAudioStarted || state.turnOutput) return;
+  const captured = (state.turnFinalInput || state.turnInterimInput || '').trim();
+  if (!captured || !MEANINGFUL_SPEECH_RE.test(captured)) return;
+
+  state.nudgeTimerId = setTimeout(() => {
+    state.nudgeTimerId = null;
+    triggerTurnNudgeIfSilent();
+  }, delayMs);
+}
 
 const audioEngine = new AudioEngine({
   onPcmChunk: (base64Pcm) => {
@@ -186,8 +224,19 @@ const liveClient = new GeminiLiveClient({
     state.isConnecting = false;
     renderStatus();
   },
+  onVoiceActivity: (type) => {
+    if (type === 'ACTIVITY_END') {
+      scheduleTurnNudge(1200);
+    } else if (type === 'ACTIVITY_START') {
+      clearNudgeTimer();
+    }
+  },
   onInputTranscript: (text, { interim }) => {
     if (!text) return;
+    // If previous turn produced output that hasn't emitted turnComplete yet, finalize it cleanly first.
+    if (state.turnOutput) {
+      finalizeCurrentTurn();
+    }
     if (interim) {
       state.turnInterimInput = text;
     } else {
@@ -197,10 +246,12 @@ const liveClient = new GeminiLiveClient({
     const combined = (state.turnFinalInput || state.turnInterimInput).trim();
     if (combined) {
       renderLiveSource(combined);
+      scheduleTurnNudge(1400);
     }
   },
   onOutputTranscript: (text, { fromPartText }) => {
     if (!text) return;
+    clearNudgeTimer();
     if (!fromPartText) {
       if (!state.turnOutputHasNativeTranscript) {
         state.turnOutput = '';
@@ -217,6 +268,7 @@ const liveClient = new GeminiLiveClient({
     }
   },
   onAudioChunk: (base64Pcm, sampleRate) => {
+    clearNudgeTimer();
     if (!state.turnAudioStarted) {
       state.turnAudioStarted = true;
       audioEngine.beginNewTurnAudio();
@@ -224,14 +276,38 @@ const liveClient = new GeminiLiveClient({
     audioEngine.enqueueServerAudioBase64(base64Pcm, sampleRate);
   },
   onInterrupted: () => {
+    clearNudgeTimer();
     audioEngine.stopPlayback();
-    state.turnAudioStarted = false;
+    if (state.turnOutput) {
+      finalizeCurrentTurn();
+    } else {
+      state.turnAudioStarted = false;
+    }
     renderStatus();
+  },
+  onWaitingForInput: () => {
+    triggerTurnNudgeIfSilent();
   },
   onGenerationComplete: () => {
     audioEngine.commitTurnAudio();
   },
   onTurnComplete: () => {
+    clearNudgeTimer();
+    // If proactiveAudio completed the turn silently despite hearing English words, nudge once to translate & speak.
+    if (
+      !state.turnOutput &&
+      !state.turnAudioStarted &&
+      !state.turnNudged &&
+      state.sessionMode === 'voice' &&
+      !state.micPaused
+    ) {
+      const captured = (state.turnFinalInput || state.turnInterimInput || '').trim();
+      if (captured && MEANINGFUL_SPEECH_RE.test(captured)) {
+        triggerTurnNudgeIfSilent();
+        return;
+      }
+    }
+
     finalizeCurrentTurn();
     if (state.goAwayPending) {
       state.goAwayPending = false;
@@ -312,6 +388,7 @@ function appendTranscriptChunk(existing, chunk) {
 }
 
 function resetTurnBuffers({ mode = 'voice', isFollowup = false, presetInput = '' } = {}) {
+  clearNudgeTimer();
   state.turnFinalInput = presetInput;
   state.turnInterimInput = '';
   state.turnOutput = '';
@@ -319,9 +396,12 @@ function resetTurnBuffers({ mode = 'voice', isFollowup = false, presetInput = ''
   state.turnMode = mode;
   state.turnIsFollowup = isFollowup;
   state.turnAudioStarted = false;
+  state.turnNudged = false;
 }
 
 function finalizeCurrentTurn() {
+  clearNudgeTimer();
+  const hadPcmAudio = state.turnAudioStarted;
   audioEngine.commitTurnAudio();
   const output = sanitizeOutputText(state.turnOutput);
   const input = (state.turnFinalInput || state.turnInterimInput || '').trim();
@@ -342,7 +422,14 @@ function finalizeCurrentTurn() {
       output,
       favorite: false,
     };
-    state.canUseRecordedReplay = true;
+    state.canUseRecordedReplay = hadPcmAudio;
+
+    // Safety net: if Gemini returned text translation without PCM audio while Speak mode is on,
+    // speak it automatically via zh-TW SpeechSynthesis so continuous voice feedback never goes silent.
+    if (settings.speakOutput && !hadPcmAudio) {
+      audioEngine.speakWithBrowserTts(output);
+    }
+
     renderAll();
   }
 
@@ -354,6 +441,7 @@ function finalizeCurrentTurn() {
 }
 
 function clearTimers() {
+  clearNudgeTimer();
   if (state.pauseTimerId) {
     clearTimeout(state.pauseTimerId);
     state.pauseTimerId = null;
@@ -1116,6 +1204,14 @@ function bindEvents() {
     if (!text) return;
     els.textQueryInput.value = '';
     sendTextQuery(text);
+  });
+
+  // Tap translation text while speaking to immediately stop playback and listen for next word
+  els.translationText.addEventListener('click', () => {
+    if (state.isPlaying) {
+      audioEngine.stopPlayback();
+      renderStatus();
+    }
   });
 
   // Card Actions

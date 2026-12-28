@@ -278,6 +278,8 @@ test('GeminiLiveClient handles single-turn, multi-turn, barge-in, contextUpdate,
     onInterrupted: () => events.push(['interrupted']),
     onGenerationComplete: () => events.push(['genComplete']),
     onTurnComplete: () => events.push(['turnComplete']),
+    onWaitingForInput: () => events.push(['waitingForInput']),
+    onVoiceActivity: (type) => events.push(['voiceActivity', type]),
     onGoAway: (g) => events.push(['goAway', g.timeLeft, g.hasResumptionHandle]),
   });
 
@@ -313,7 +315,11 @@ test('GeminiLiveClient handles single-turn, multi-turn, barge-in, contextUpdate,
   ws.emitMessage(JSON.stringify({ serverContent: { generationComplete: true } }));
   ws.emitMessage(JSON.stringify({ serverContent: { turnComplete: true } }));
 
-  // Turn 2: follow-up text + barge-in + mid-session contextUpdate
+  // Turn 2: continuous second word where voiceActivity + waitingForInput fires
+  ws.emitMessage(JSON.stringify({ voiceActivity: { type: 'ACTIVITY_END' } }));
+  ws.emitMessage(JSON.stringify({ serverContent: { waitingForInput: true } }));
+
+  // Turn 3: follow-up text + barge-in + mid-session contextUpdate
   assert.equal(client.sendText('舉例'), true);
   ws.emitMessage(JSON.stringify({ serverContent: { interrupted: true } }));
   assert.equal(client.updateSystemInstruction({ includeTechMeaning: false }), true);
@@ -333,6 +339,8 @@ test('GeminiLiveClient handles single-turn, multi-turn, barge-in, contextUpdate,
   assert.ok(events.some(([t, v, i]) => t === 'input' && v === 'subtle' && i === false));
   assert.ok(events.some(([t, v]) => t === 'output' && v === 'subtle：微妙的（形）'));
   assert.ok(events.some(([t, d, r]) => t === 'audio' && d === 'AQID' && r === 24000));
+  assert.ok(events.some(([t, v]) => t === 'voiceActivity' && v === 'ACTIVITY_END'));
+  assert.ok(events.some(([t]) => t === 'waitingForInput'));
   assert.ok(events.some(([t]) => t === 'interrupted'));
   assert.ok(events.some(([t, left, has]) => t === 'goAway' && left === '45s' && has === true));
 

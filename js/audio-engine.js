@@ -7,6 +7,9 @@ import {
   pcm16LeBytesToFloat32,
 } from './audio-utils.js';
 
+const ECHO_TAIL_MS = 220;
+const SILENT_CHUNK_100MS_B64 = int16ToBase64(new Int16Array(Math.round(AUDIO_INPUT_SAMPLE_RATE * 0.1)));
+
 export class AudioEngine {
   constructor({ onPcmChunk, onLevel, onPlaybackStateChange } = {}) {
     this.onPcmChunk = onPcmChunk || (() => {});
@@ -26,11 +29,33 @@ export class AudioEngine {
     this.nextPlayTime = 0;
     this.activeSources = new Set();
     this.isPlayingAudio = false;
+    this.echoGuardUntil = 0;
+    this.playbackWatchdogId = null;
 
     // Stores current & last completed turn PCM (24kHz Float32Array chunks) for instant replay.
     this.currentTurnChunks = [];
     this.lastCompletedTurnChunks = [];
     this.workletLoaded = false;
+  }
+
+  isEchoGuarded() {
+    if (!this.speakEnabled) return false;
+    return this.isPlayingAudio || Date.now() < this.echoGuardUntil;
+  }
+
+  _emitCapturedChunk(int16, level) {
+    if (this.micPaused) return;
+    if (this.isEchoGuarded()) {
+      // Send clean digital silence while iPhone speaker plays Turn 1 so speaker echo
+      // never feeds back into Gemini VAD/context and disrupts Turn 2+.
+      this.onLevel(0);
+      this.onPcmChunk(SILENT_CHUNK_100MS_B64, 3200);
+      return;
+    }
+    this.onLevel(level || 0);
+    if (int16.length > 0) {
+      this.onPcmChunk(int16ToBase64(int16), int16.byteLength);
+    }
   }
 
   /**
@@ -48,10 +73,19 @@ export class AudioEngine {
       this.outputGain.gain.value = this.speakEnabled ? 1 : 0;
       this.outputGain.connect(this.audioContext.destination);
       this.workletLoaded = false;
+
+      // Recover automatically if iOS Safari enters non-standard 'interrupted' state mid-session.
+      this.audioContext.onstatechange = () => {
+        const ctx = this.audioContext;
+        if (!ctx || ctx.state === 'closed') return;
+        if ((this.mediaStream || this.isPlayingAudio) && ctx.state !== 'running') {
+          ctx.resume().catch(() => {});
+        }
+      };
     }
 
-    if (this.audioContext.state === 'suspended') {
-      // Call resume synchronously within the gesture turn; ignore returned promise rejection here.
+    if (this.audioContext.state !== 'running') {
+      // Call resume synchronously within the gesture turn; handles both 'suspended' and iOS 'interrupted'.
       this.audioContext.resume().catch(() => {});
     }
 
@@ -60,7 +94,7 @@ export class AudioEngine {
 
   async resumeContext() {
     const ctx = this.ensureAudioContextSync();
-    if (ctx.state === 'suspended') {
+    if (ctx.state !== 'running') {
       await ctx.resume();
     }
     return ctx;
@@ -87,6 +121,11 @@ export class AudioEngine {
       video: false,
     });
 
+    // Re-resume AudioContext after getUserMedia resolves (iOS sometimes pauses context during route change).
+    if (ctx.state !== 'running') {
+      await ctx.resume().catch(() => {});
+    }
+
     this.micPaused = false;
     this.sourceNode = ctx.createMediaStreamSource(this.mediaStream);
     this.silentSinkGain = ctx.createGain();
@@ -112,10 +151,7 @@ export class AudioEngine {
           const msg = event.data;
           if (!msg || msg.type !== 'chunk' || this.micPaused) return;
           const int16 = new Int16Array(msg.pcm);
-          this.onLevel(msg.level || 0);
-          if (int16.length > 0) {
-            this.onPcmChunk(int16ToBase64(int16), int16.byteLength);
-          }
+          this._emitCapturedChunk(int16, msg.level || 0);
         };
         this.sourceNode.connect(workletNode);
         workletNode.connect(this.silentSinkGain);
@@ -136,11 +172,8 @@ export class AudioEngine {
         if (this.micPaused) return;
         const input = event.inputBuffer.getChannelData(0);
         const level = computeRmsLevel(input);
-        this.onLevel(level);
         const int16 = downsampleFloat32ToInt16(input, inputRate, AUDIO_INPUT_SAMPLE_RATE);
-        if (int16.length > 0) {
-          this.onPcmChunk(int16ToBase64(int16), int16.byteLength);
-        }
+        this._emitCapturedChunk(int16, level);
       };
       this.sourceNode.connect(processor);
       processor.connect(this.silentSinkGain);
@@ -168,6 +201,7 @@ export class AudioEngine {
 
   stopMicrophone() {
     this.micPaused = false;
+    this.echoGuardUntil = 0;
     if (this.captureNode) {
       try {
         if (this.captureNode.port) {
@@ -257,9 +291,36 @@ export class AudioEngine {
     this._scheduleFloat32Chunk(float32, sampleRate, /* forceAudible */ false);
   }
 
+  _finishPlaybackState() {
+    if (this.playbackWatchdogId) {
+      clearTimeout(this.playbackWatchdogId);
+      this.playbackWatchdogId = null;
+    }
+    this.activeSources.clear();
+    this.nextPlayTime = 0;
+    if (this.isPlayingAudio) {
+      this.isPlayingAudio = false;
+      this.echoGuardUntil = Date.now() + ECHO_TAIL_MS;
+      this.onPlaybackStateChange(false);
+    }
+  }
+
+  _armPlaybackWatchdog(ctx) {
+    if (this.playbackWatchdogId) {
+      clearTimeout(this.playbackWatchdogId);
+    }
+    const remainingMs = Math.max(250, Math.ceil((this.nextPlayTime - ctx.currentTime) * 1000) + 450);
+    this.playbackWatchdogId = setTimeout(() => {
+      this.playbackWatchdogId = null;
+      if (this.isPlayingAudio && this.audioContext && this.audioContext.currentTime >= this.nextPlayTime - 0.05) {
+        this._finishPlaybackState();
+      }
+    }, remainingMs);
+  }
+
   _scheduleFloat32Chunk(float32, sampleRate, forceAudible) {
     const ctx = this.ensureAudioContextSync();
-    if (ctx.state === 'suspended') {
+    if (ctx.state !== 'running') {
       ctx.resume().catch(() => {});
     }
 
@@ -286,12 +347,12 @@ export class AudioEngine {
       this.onPlaybackStateChange(true);
     }
 
+    this._armPlaybackWatchdog(ctx);
+
     source.onended = () => {
       this.activeSources.delete(source);
       if (this.activeSources.size === 0) {
-        this.isPlayingAudio = false;
-        this.nextPlayTime = 0;
-        this.onPlaybackStateChange(false);
+        this._finishPlaybackState();
       }
     };
 
@@ -300,9 +361,7 @@ export class AudioEngine {
     } catch {
       this.activeSources.delete(source);
       if (this.activeSources.size === 0) {
-        this.isPlayingAudio = false;
-        this.nextPlayTime = 0;
-        this.onPlaybackStateChange(false);
+        this._finishPlaybackState();
       }
     }
   }
@@ -311,6 +370,10 @@ export class AudioEngine {
    * Immediately stops queued and playing audio (used for barge-in, mute, or session stop).
    */
   stopPlayback() {
+    if (this.playbackWatchdogId) {
+      clearTimeout(this.playbackWatchdogId);
+      this.playbackWatchdogId = null;
+    }
     for (const source of this.activeSources) {
       try {
         source.onended = null;
@@ -322,6 +385,7 @@ export class AudioEngine {
     }
     this.activeSources.clear();
     this.nextPlayTime = 0;
+    this.echoGuardUntil = 0;
     if (this.isPlayingAudio) {
       this.isPlayingAudio = false;
       this.onPlaybackStateChange(false);

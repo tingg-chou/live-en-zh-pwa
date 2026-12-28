@@ -191,6 +191,8 @@ export class GeminiLiveClient {
     onInterrupted,
     onGenerationComplete,
     onTurnComplete,
+    onWaitingForInput,
+    onVoiceActivity,
     onGoAway,
     onClose,
     onErrorNote,
@@ -203,6 +205,8 @@ export class GeminiLiveClient {
     this.onInterrupted = onInterrupted || (() => {});
     this.onGenerationComplete = onGenerationComplete || (() => {});
     this.onTurnComplete = onTurnComplete || (() => {});
+    this.onWaitingForInput = onWaitingForInput || (() => {});
+    this.onVoiceActivity = onVoiceActivity || (() => {});
     this.onGoAway = onGoAway || (() => {});
     this.onClose = onClose || (() => {});
     this.onErrorNote = onErrorNote || (() => {});
@@ -431,6 +435,10 @@ export class GeminiLiveClient {
       });
     }
 
+    if (msg.voiceActivity && msg.voiceActivity.type) {
+      this.onVoiceActivity(msg.voiceActivity.type);
+    }
+
     const sc = msg.serverContent;
     if (!sc) return;
 
@@ -459,6 +467,10 @@ export class GeminiLiveClient {
 
     if (sc.outputTranscription && typeof sc.outputTranscription.text === 'string') {
       this.onOutputTranscript(sc.outputTranscription.text, { fromPartText: false });
+    }
+
+    if (sc.waitingForInput) {
+      this.onWaitingForInput();
     }
 
     if (sc.generationComplete) {
